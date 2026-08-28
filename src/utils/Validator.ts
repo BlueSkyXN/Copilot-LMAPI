@@ -534,7 +534,10 @@ export class Validator {
                 ERROR_CODES.INVALID_REQUEST,
                 `messages.${index}.content`
             );
-        } else if (message.content === null) {
+        } else if (message.content === null || message.content === undefined) {
+            // 部分客户端（含 Codex 恢复的历史 assistant tool_call 消息）会省略 content
+            // 字段而非显式传 null；此处将 undefined 等价于 null 处理，沿用同样的
+            // "仅 assistant + 存在 tool_calls/function_call 时允许无内容" 规则。
             if (message.role !== 'assistant' || (!hasToolCalls && !hasFunctionCall)) {
                 throw new ValidationError(
                     `Null content at index ${index} is only valid for assistant tool call messages`,
@@ -556,7 +559,9 @@ export class Validator {
         
         const validatedMessage: EnhancedMessage = {
             role: message.role,
-            content: message.content
+            // 规范化：缺失的 content 统一存储为 null，保证下游 Converter 等消费方
+            // 只需处理 string | null | array 三种情况，无需额外兼容 undefined
+            content: message.content === undefined ? null : message.content
         };
         
         // 可选字段

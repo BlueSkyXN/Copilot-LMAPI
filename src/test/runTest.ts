@@ -549,6 +549,50 @@ const checks: CheckCase[] = [
             );
         }
     },
+    {
+        /**
+         * 验证 assistant 消息缺失 content 字段（undefined，而非显式 null）时，
+         * 只要携带 tool_calls 仍被接受为等价于 null 的合法工具调用消息
+         * （常见于 Codex 等客户端序列化历史 tool_call 消息时省略 content 键）
+         */
+        name: 'Validator treats missing content (undefined) as equivalent to null for assistant tool_call messages',
+        run: () => {
+            const message: Record<string, unknown> = {
+                role: 'assistant',
+                tool_calls: [
+                    { id: 'call_1', type: 'function', function: { name: 'foo', arguments: '{}' } }
+                ]
+            };
+            // 确保 content 键确实不存在（而非被显式赋值为 undefined）
+            assert.ok(!('content' in message));
+
+            const validated = Validator.validateChatCompletionRequest({
+                model: 'test-model',
+                messages: [
+                    message,
+                    { role: 'tool', tool_call_id: 'call_1', content: 'ok' }
+                ]
+            });
+
+            assert.strictEqual(validated.messages.length, 2);
+            assert.strictEqual(validated.messages[0].content, null);
+        }
+    },
+    {
+        /** 验证非 tool_call 场景下缺失 content 字段（undefined）仍被拒绝，行为与显式 null 一致 */
+        name: 'Validator rejects missing content (undefined) for non tool-call messages, same as null',
+        run: () => {
+            expectValidationError(
+                () => Validator.validateChatCompletionRequest({
+                    model: 'test-model',
+                    messages: [
+                        { role: 'user' }
+                    ]
+                }),
+                /Null content at index 0 is only valid for assistant tool call messages/
+            );
+        }
+    },
     // --- RequestHandler 源码内容检查 ---
     {
         /** 验证 RequestHandler 延迟 SSE 响应头到第一个数据块时才发送 */
