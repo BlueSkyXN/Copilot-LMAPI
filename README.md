@@ -39,7 +39,9 @@
     "copilot-lmapi.maxConcurrentRequests": 10,
     "copilot-lmapi.requestTimeout": 120000,
     "copilot-lmapi.modelCacheRefreshInterval": 300000,
-    "copilot-lmapi.modelHealthCheckInterval": 600000
+    "copilot-lmapi.modelHealthCheckInterval": 600000,
+    "copilot-lmapi.maxMessagesPerRequest": 1000,
+    "copilot-lmapi.disableTokenLimit": false
 }
 ```
 
@@ -56,6 +58,8 @@
 | `requestTimeout` | number | `120000` | 请求超时时间（毫秒）|
 | `modelCacheRefreshInterval` | number | `300000` | 模型缓存刷新间隔（毫秒，默认5分钟）|
 | `modelHealthCheckInterval` | number | `600000` | 模型健康检查间隔（毫秒，默认10分钟）|
+| `maxMessagesPerRequest` | number | `1000` | 单次 `/v1/chat/completions` 请求允许的最大 `messages` 数量（100-10000）。这是一个消息数量的安全上限，不是模型 token/上下文窗口限制。像 Codex 这类恢复较长、tool-heavy session 的 coding agent，单次请求可能携带超过 100 条消息（包含大量 assistant tool_call / tool 结果消息），可按需调大此值。若遇到 prompt/context token 相关报错，应检查所选模型的 maxInputTokens（见下方 disableTokenLimit），而不是继续调大本项。不建议设置过大的值。 |
+| `disableTokenLimit` | boolean | `false` | 是否跳过基于 maxInputTokens 的 prompt token 上限校验。默认保持 false；与 maxMessagesPerRequest 是两个独立的限制维度——即使消息数量在上限内，token 总数超出模型上下文窗口时该校验仍会拒绝请求。 |
 
 ## 🎯 使用方法
 

@@ -216,6 +216,7 @@ import { OpenAIFunction, OpenAITool, ValidatedRequest } from '../types/OpenAI';
 
 import { ServerState } from '../types/VSCode';
 import {
+    CONFIG_SECTION,
     DEFAULT_CONFIG,
     LIMITS,
     HTTP_STATUS,
@@ -359,12 +360,26 @@ export class RequestHandler {
                 return;
             }
             
+            // 读取用户配置的 messages 数量安全上限（非模型 token/上下文窗口限制），
+            // 并夹取到合法范围内，避免误设导致校验失效或过于严格
+            const configuredMaxMessages = vscode.workspace.getConfiguration(CONFIG_SECTION)
+                .get<number>('maxMessagesPerRequest', DEFAULT_CONFIG.maxMessagesPerRequest);
+            const maxMessagesPerRequest = Math.min(
+                Math.max(configuredMaxMessages, LIMITS.MIN_MESSAGES_PER_REQUEST),
+                LIMITS.MAX_MESSAGES_PER_REQUEST_LIMIT
+            );
+            requestLogger.debug('Chat request message stats', {
+                messageCount: Array.isArray(rawRequestData?.messages) ? rawRequestData.messages.length : undefined,
+                maxMessagesPerRequest
+            });
+
             // 使用 Validator 对请求参数进行全面验证（模型、消息、工具等）
             let validatedRequest: ValidatedRequest;
             try {
                 validatedRequest = Validator.validateChatCompletionRequest(
                     rawRequestData,
-                    this.modelDiscovery.getAllModels()
+                    this.modelDiscovery.getAllModels(),
+                    { maxMessagesPerRequest }
                 );
             } catch (validationError) {
                 if (validationError instanceof ValidationError) {

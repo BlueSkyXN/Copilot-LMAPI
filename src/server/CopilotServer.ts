@@ -369,6 +369,19 @@ export class CopilotServer {
                         timeout: this.config.requestTimeout
                     });
 
+                    // 输出关键安全限制的当前生效值，便于确认配置已加载
+                    const runtimeSettings = vscode.workspace.getConfiguration('copilot-lmapi');
+                    const maxMessagesPerRequest = runtimeSettings.get<number>(
+                        'maxMessagesPerRequest',
+                        DEFAULT_CONFIG.maxMessagesPerRequest
+                    );
+                    const disableTokenLimit = runtimeSettings.get<boolean>(
+                        'disableTokenLimit',
+                        DEFAULT_CONFIG.disableTokenLimit
+                    );
+                    logger.info(`Max messages per request: ${maxMessagesPerRequest}`);
+                    logger.info(`Token limit validation: ${disableTokenLimit ? 'disabled' : 'enabled'}`);
+
                     const authSummary = this.bearerToken
                         ? ` | Auth: enabled`
                         : ' | Auth: disabled';

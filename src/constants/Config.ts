@@ -139,6 +139,15 @@ export const DEFAULT_CONFIG = {
     requestTimeout: 120000, // 2 分钟
     /** 是否跳过 prompt token 上限检查（默认 false，开启后不再拒绝超出 maxInputTokens 的请求） */
     disableTokenLimit: false,
+    /**
+     * 单次请求中 messages 数组允许的最大长度（安全上限，非模型 token/上下文窗口限制）
+     *
+     * 默认 1000，足以覆盖 Codex 等 coding agent 恢复长、tool-heavy session 的场景。
+     * 真正的模型上下文容量仍由 token 计数与 maxInputTokens 校验负责（见
+     * copilot-lmapi.disableTokenLimit）。可在 VS Code 设置中调整，
+     * 合法范围见 LIMITS.MIN_MESSAGES_PER_REQUEST / MAX_MESSAGES_PER_REQUEST_LIMIT。
+     */
+    maxMessagesPerRequest: 1000,
 } as const;
 
 /** 各类输入参数的合法范围限制, 用于 Validator 校验 */
@@ -157,8 +166,21 @@ export const LIMITS = {
     MAX_TIMEOUT: 600000, // 10 分钟
     /** 单条消息内容的最大字符数 */
     MAX_MESSAGE_LENGTH: 1000000, // 1MB
-    /** 单次请求中 messages 数组的最大长度 */
-    MAX_MESSAGES_PER_REQUEST: 100,
+    /**
+     * 单次请求中 messages 数组长度的可配置下限
+     *
+     * 用户可通过 copilot-lmapi.maxMessagesPerRequest 设置实际生效值，
+     * 但不得低于该下限，避免误设为过小的值导致正常请求被拒绝。
+     */
+    MIN_MESSAGES_PER_REQUEST: 100,
+    /**
+     * 单次请求中 messages 数组长度的可配置上限
+     *
+     * 无论用户如何配置 copilot-lmapi.maxMessagesPerRequest，实际生效值
+     * 都会被限制在该上限以内，防止异常客户端一次性提交极端数量的消息
+     * 耗尽内存或拖慢处理流程。
+     */
+    MAX_MESSAGES_PER_REQUEST_LIMIT: 10000,
     /** 请求体的最大字节数, 用于防止内存耗尽攻击 */
     MAX_REQUEST_BODY_BYTES: 10 * 1024 * 1024, // 10MB
 } as const;
