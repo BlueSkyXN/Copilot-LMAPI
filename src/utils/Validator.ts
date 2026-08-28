@@ -37,9 +37,10 @@
  *
  * 【Validator（类，静态方法集合）】
  *
- *   1. validateChatCompletionRequest(request: any, availableModels?: ModelCapabilities[]): ValidatedRequest
+ *   1. validateChatCompletionRequest(request: any, availableModels?: ModelCapabilities[], options?: ValidatorOptions): ValidatedRequest
  *      - 功能：验证聊天补全请求
- *      - 输入：request — 原始请求体, availableModels — 可用模型能力列表（可选）
+ *      - 输入：request — 原始请求体, availableModels — 可用模型能力列表（可选）,
+ *              options — 校验相关运行时配置（可选，如 maxMessagesPerRequest）
  *      - 输出：ValidatedRequest
  *
  *   2. validateLMAPIExtension(extension: unknown): NonNullable<OpenAICompletionRequest['x_lmapi']>
@@ -179,7 +180,7 @@ import {
     OpenAIToolChoice,
     ValidatedRequest
 } from '../types/OpenAI';
-import { LIMITS, ERROR_CODES, KNOWN_OPENAI_PARAMS, HANDLED_OPENAI_PARAMS } from '../constants/Config';
+import { LIMITS, DEFAULT_CONFIG, ERROR_CODES, KNOWN_OPENAI_PARAMS, HANDLED_OPENAI_PARAMS } from '../constants/Config';
 import { logger } from './Logger';
 
 /**
@@ -202,6 +203,24 @@ export class ValidationError extends Error {
 }
 
 /**
+ * validateChatCompletionRequest 的可选运行时配置
+ *
+ * 用于承载调用方（RequestHandler）从 VS Code 配置中读取到的、
+ * 影响校验行为但不应硬编码在 Validator 内部的参数。Validator 本身
+ * 不直接读取 vscode.workspace.getConfiguration，以保持依赖方向清晰。
+ */
+export interface ValidatorOptions {
+    /**
+     * 单次请求中 messages 数组允许的最大长度
+     *
+     * 未提供时回退到 DEFAULT_CONFIG.maxMessagesPerRequest。
+     * 该值仅作为消息数量的安全上限，与模型 token/上下文窗口限制是
+     * 两个独立概念，互不替代。
+     */
+    maxMessagesPerRequest?: number;
+}
+
+/**
  * 核心请求验证器
  *
  * 提供所有请求参数的验证逻辑，包括聊天完成请求的完整验证、
@@ -218,19 +237,21 @@ export class Validator {
      *
      * @param request - 原始请求体（任意类型，需经验证）
      * @param availableModels - 当前可用的模型能力列表（可选，用于模型存在性检查和 max_tokens 上限校验）
+     * @param options - 校验相关运行时配置（可选），例如从 VS Code 设置读取的 maxMessagesPerRequest
      * @returns 经过验证和规范化的请求对象
      * @throws {ValidationError} 当请求体不合法时抛出
      */
     public static validateChatCompletionRequest(
         request: any, 
-        availableModels?: ModelCapabilities[]
+        availableModels?: ModelCapabilities[],
+        options?: ValidatorOptions
     ): ValidatedRequest {
         if (!request || typeof request !== 'object') {
             throw new ValidationError('Request must be a valid JSON object');
         }
         
-        // 验证增强消息
-        const messages = this.validateEnhancedMessages(request.messages);
+        // 验证增强消息（messages 数量安全上限来自调用方传入的配置，而非硬编码常量）
+        const messages = this.validateEnhancedMessages(request.messages, options?.maxMessagesPerRequest);
         
         // 动态模型验证（无硬编码列表）
         const model = this.validateDynamicModel(request.model, availableModels);
@@ -429,10 +450,13 @@ export class Validator {
      * 并在最后校验工具调用与结果消息之间的关联关系。
      *
      * @param messages - 原始消息数组
+     * @param maxMessagesPerRequest - messages 数组允许的最大长度（可选，
+     *   未提供时回退到 DEFAULT_CONFIG.maxMessagesPerRequest）。这是消息数量的
+     *   安全上限，与模型 token/上下文窗口限制无关，不应互相替代。
      * @returns 经过验证的增强消息数组
      * @throws {ValidationError} 当消息格式不合法时抛出
      */
-    private static validateEnhancedMessages(messages: any): EnhancedMessage[] {
+    private static validateEnhancedMessages(messages: any, maxMessagesPerRequest?: number): EnhancedMessage[] {
         if (!Array.isArray(messages)) {
             throw new ValidationError('Messages must be an array', ERROR_CODES.INVALID_REQUEST, 'messages');
         }
@@ -441,9 +465,10 @@ export class Validator {
             throw new ValidationError('At least one message is required', ERROR_CODES.INVALID_REQUEST, 'messages');
         }
         
-        if (messages.length > LIMITS.MAX_MESSAGES_PER_REQUEST) {
+        const effectiveMaxMessages = maxMessagesPerRequest ?? DEFAULT_CONFIG.maxMessagesPerRequest;
+        if (messages.length > effectiveMaxMessages) {
             throw new ValidationError(
-                `Too many messages. Maximum ${LIMITS.MAX_MESSAGES_PER_REQUEST} allowed`,
+                `Too many messages. Maximum ${effectiveMaxMessages} allowed`,
                 ERROR_CODES.INVALID_REQUEST,
                 'messages'
             );

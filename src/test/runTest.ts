@@ -90,7 +90,7 @@ import { SlidingWindowRateLimiter, TokenBucketRateLimiter } from '../utils/RateL
 type ValidatorModule = {
     /** Validator 类，包含静态验证方法 */
     Validator: {
-        validateChatCompletionRequest: (request: any, availableModels?: any[]) => any;
+        validateChatCompletionRequest: (request: any, availableModels?: any[], options?: { maxMessagesPerRequest?: number }) => any;
     };
     /** ValidationError 构造函数 */
     ValidationError: new (...args: any[]) => Error;
@@ -457,6 +457,95 @@ const checks: CheckCase[] = [
                     ]
                 }),
                 /maps to function "foo"/i
+            );
+        }
+    },
+    // --- Validator messages 数量安全上限（可配置，非硬编码 100）检查 ---
+    {
+        /** 验证默认配置下，超过历史硬编码的 100 条不再被拒绝（101 条应通过） */
+        name: 'Validator allows more than the legacy hardcoded 100-message limit by default',
+        run: () => {
+            const messages = Array.from({ length: 101 }, (_, i) => ({
+                role: i % 2 === 0 ? 'user' : 'assistant',
+                content: `message ${i}`
+            }));
+
+            const validated = Validator.validateChatCompletionRequest({
+                model: 'test-model',
+                messages
+            });
+
+            assert.strictEqual(validated.messages.length, 101);
+        }
+    },
+    {
+        /** 验证默认 maxMessagesPerRequest（1000）下，恰好 1000 条消息可以通过 */
+        name: 'Validator allows exactly 1000 messages under the default maxMessagesPerRequest',
+        run: () => {
+            const messages = Array.from({ length: 1000 }, (_, i) => ({
+                role: i % 2 === 0 ? 'user' : 'assistant',
+                content: `message ${i}`
+            }));
+
+            const validated = Validator.validateChatCompletionRequest({
+                model: 'test-model',
+                messages
+            });
+
+            assert.strictEqual(validated.messages.length, 1000);
+        }
+    },
+    {
+        /** 验证默认 maxMessagesPerRequest（1000）下，1001 条消息应被拒绝，且错误提及正确的上限值与 param */
+        name: 'Validator rejects 1001 messages under the default maxMessagesPerRequest',
+        run: () => {
+            const messages = Array.from({ length: 1001 }, (_, i) => ({
+                role: i % 2 === 0 ? 'user' : 'assistant',
+                content: `message ${i}`
+            }));
+
+            let caught: unknown;
+            try {
+                Validator.validateChatCompletionRequest({
+                    model: 'test-model',
+                    messages
+                });
+            } catch (error) {
+                caught = error;
+            }
+
+            assert.ok(caught instanceof ValidationError, 'Expected a ValidationError to be thrown');
+            const validationError = caught as InstanceType<typeof ValidationError> & { param?: string };
+            assert.ok(
+                /Too many messages\. Maximum 1000 allowed/.test(validationError.message),
+                `Expected error message to mention the 1000 limit, got: ${validationError.message}`
+            );
+            assert.strictEqual(validationError.param, 'messages');
+        }
+    },
+    {
+        /** 验证可以通过第三个参数传入自定义 maxMessagesPerRequest（如 200），200 条通过、201 条被拒绝 */
+        name: 'Validator honors a custom maxMessagesPerRequest option (200 pass / 201 reject)',
+        run: () => {
+            const buildMessages = (count: number) => Array.from({ length: count }, (_, i) => ({
+                role: i % 2 === 0 ? 'user' : 'assistant',
+                content: `message ${i}`
+            }));
+
+            const validated = Validator.validateChatCompletionRequest(
+                { model: 'test-model', messages: buildMessages(200) },
+                undefined,
+                { maxMessagesPerRequest: 200 }
+            );
+            assert.strictEqual(validated.messages.length, 200);
+
+            expectValidationError(
+                () => Validator.validateChatCompletionRequest(
+                    { model: 'test-model', messages: buildMessages(201) },
+                    undefined,
+                    { maxMessagesPerRequest: 200 }
+                ),
+                /Too many messages\. Maximum 200 allowed/
             );
         }
     },

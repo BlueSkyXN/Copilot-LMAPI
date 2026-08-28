@@ -2,7 +2,7 @@
   "name": "copilot-lmapi-bridge",
   "displayName": "Copilot-LMAPI",
   "description": "Bridge VS Code Copilot Language Model API to OpenAI-compatible HTTP API",
-  "version": "0.5.1",
+  "version": "0.6.0",
   "publisher": "copilot-bridge",
   "engines": {
     "vscode": "^1.92.0"
@@ -106,6 +106,13 @@
           "type": "boolean",
           "default": false,
           "description": "When enabled, skip prompt token limit validation against maxInputTokens. Useful for models that accept longer contexts than reported."
+        },
+        "copilot-lmapi.maxMessagesPerRequest": {
+          "type": "number",
+          "default": 1000,
+          "minimum": 100,
+          "maximum": 10000,
+          "description": "Maximum number of chat messages allowed in a single /v1/chat/completions request (a safety limit on message count, separate from the model's token/context window). Increase this for clients such as Codex that resume long, tool-heavy sessions with more than 100 messages."
         }
       }
     },
